@@ -56,24 +56,47 @@ export async function loadProfile(userId: string, metadata?: Record<string, unkn
   };
 }
 
-export async function uploadAvatar(userId: string, file: File) {
+const AVATAR_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+const AVATAR_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+
+export function isAllowedAvatarFile(file: File) {
+  const mime = (file.type || '').toLowerCase();
   const rawExt = (file.name.split('.').pop() || '').toLowerCase();
-  const ext = /^[a-z0-9]+$/.test(rawExt) ? rawExt : file.type === 'image/png' ? 'png' : 'jpg';
+  if (!AVATAR_MIME_TO_EXT[mime]) return false;
+  if (!AVATAR_EXTS.has(rawExt)) return false;
+  if (mime === 'image/svg+xml' || rawExt === 'svg') return false;
+  return true;
+}
+
+export async function uploadAvatar(userId: string, file: File) {
+  if (!isAllowedAvatarFile(file)) {
+    throw new Error('画像は JPEG / PNG / WebP / GIF のみアップロードできます。');
+  }
+
+  const mime = file.type.toLowerCase();
+  const ext = AVATAR_MIME_TO_EXT[mime];
   const path = `${userId}/${Date.now()}.${ext}`;
 
   const { error } = await supabase.storage.from('avatars').upload(path, file, {
     cacheControl: '3600',
     upsert: true,
-    contentType: file.type || 'image/jpeg',
+    contentType: mime,
   });
 
   if (error) {
-    throw new Error(error.message);
+    console.error('avatar upload', error);
+    throw new Error('画像のアップロードに失敗しました。時間をおいて再度お試しください。');
   }
 
   const { data } = supabase.storage.from('avatars').getPublicUrl(path);
   if (!data?.publicUrl) {
-    throw new Error('公開URLの取得に失敗しました。');
+    throw new Error('画像のアップロードに失敗しました。時間をおいて再度お試しください。');
   }
 
   return data.publicUrl;
@@ -95,10 +118,12 @@ async function upsertProfile(payload: Record<string, unknown>) {
       continue;
     }
 
-    throw new Error(error.message);
+    console.error('profile upsert', error);
+    throw new Error('プロフィールの保存に失敗しました。時間をおいて再度お試しください。');
   }
 
-  throw new Error(lastError || 'プロフィールの保存に失敗しました。');
+  console.error('profile upsert', lastError);
+  throw new Error('プロフィールの保存に失敗しました。時間をおいて再度お試しください。');
 }
 
 export async function saveProfile(userId: string, draft: ProfileDraft) {

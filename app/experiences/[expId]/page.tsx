@@ -13,6 +13,8 @@ import { addUniqueLike, loadLikedExperienceIds } from '@/lib/likes';
 import { loginUrl } from '@/lib/loginNext';
 import { pickSnsUrl } from '@/lib/snsUrl';
 import { canonicalNameForId } from '@/lib/qualificationMerge';
+import { deleteOwnExperience } from '@/lib/deleteOwnExperience';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 
 type RoadmapStep = {
   type?: 'study' | 'exam';
@@ -40,6 +42,8 @@ type ExperienceDetail = {
   daily_study_hours?: string;
   duration_days?: string;
   title?: string;
+  study_method?: string;
+  learning_style?: string;
   roadmap?: RoadmapStep[];
   likes_count?: number;
   created_at?: string;
@@ -66,6 +70,7 @@ export default function ExperienceDetailPage() {
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
   const [favLoading, setFavLoading] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState('');
   const [isCopying, setIsCopying] = useState<boolean>(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [sharePageUrl, setSharePageUrl] = useState('');
@@ -102,7 +107,7 @@ export default function ExperienceDetailPage() {
           .maybeSingle();
 
         if (expError) {
-          setErrorMessage('データの取得に失敗しました: ' + expError.message);
+          setErrorMessage(logAndUserMessage('experience fetch', expError, USER_ERROR.load));
           return;
         }
 
@@ -180,7 +185,8 @@ export default function ExperienceDetailPage() {
       ]);
 
       if (error) {
-        alert('マイプランの作成に失敗しました: ' + error.message);
+        console.error('my_plans insert', error);
+        alert(USER_ERROR.plan);
       } else {
         alert('マイプランに登録しました！マイページから進捗を管理できます。');
         router.push('/mypage');
@@ -244,6 +250,10 @@ export default function ExperienceDetailPage() {
 
   const handleDelete = async () => {
     if (!experience) return;
+    if (!currentUserId) {
+      router.push(loginUrl(`/experiences/${expId}`));
+      return;
+    }
 
     const confirmed = window.confirm(
       `「${experience.title || 'このロードマップ'}」を削除してもよろしいですか？`
@@ -253,19 +263,12 @@ export default function ExperienceDetailPage() {
 
     try {
       setIsDeleting(true);
-      const { error } = await supabase
-        .from('experiences')
-        .delete()
-        .eq('id', experience.id);
-
-      if (error) {
-        alert('削除に失敗しました: ' + error.message);
-      } else {
-        alert('体験談を削除しました。');
-        router.push('/mypage');
-      }
+      setDeleteError('');
+      await deleteOwnExperience(experience.id, currentUserId);
+      router.push('/mypage');
+      router.refresh();
     } catch (err) {
-      alert('削除処理中にエラーが発生しました。');
+      setDeleteError(logAndUserMessage('delete experience', err, USER_ERROR.delete));
     } finally {
       setIsDeleting(false);
     }
@@ -354,6 +357,11 @@ export default function ExperienceDetailPage() {
               </button>
             )}
           </div>
+          {deleteError && (
+            <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+              削除に失敗しました: {deleteError}
+            </p>
+          )}
         </div>
 
         {/* 1. タイトル & 資格バッジ & いいね */}
@@ -405,6 +413,14 @@ export default function ExperienceDetailPage() {
             <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
               <span className="block text-xs text-gray-500 mb-0.5">職種・担当業務</span>
               <span className="font-semibold text-gray-800">{experience.job_type || '未設定'}</span>
+            </div>
+            <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <span className="block text-xs text-gray-500 mb-0.5">学習者の属性</span>
+              <span className="font-semibold text-gray-800">{experience.learning_style || '未設定'}</span>
+            </div>
+            <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+              <span className="block text-xs text-gray-500 mb-0.5">学習方法</span>
+              <span className="font-semibold text-gray-800">{experience.study_method || '未設定'}</span>
             </div>
             <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
               <span className="block text-xs text-gray-500 mb-0.5">受験回数</span>

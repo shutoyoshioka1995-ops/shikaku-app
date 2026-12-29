@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -62,7 +63,7 @@ export default function ResetPasswordPage() {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) {
         setIsError(true);
-        setMessage('更新に失敗しました: ' + error.message);
+        setMessage(logAndUserMessage('password update', error, USER_ERROR.password));
         return;
       }
 

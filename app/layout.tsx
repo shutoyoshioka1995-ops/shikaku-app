@@ -4,8 +4,8 @@ import FeedbackWidget from '@/components/FeedbackWidget';
 import SiteFooter from '@/components/SiteFooter';
 
 export const metadata = {
-  title: '資格合格ロードマップ検索',
-  description: 'リアルな合格体験談・学習ロードマップ検索サービス',
+  title: 'Milestory | 資格合格体験談・ロードマップ',
+  description: 'リアルな合格体験談・学習ロードマップを探して投稿できるサービス',
 };
 
 export default function RootLayout({

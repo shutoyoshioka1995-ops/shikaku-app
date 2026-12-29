@@ -1,19 +1,21 @@
 import { supabase } from '@/lib/supabase';
 
 export async function incrementExperienceLike(experienceId: string, currentCount: number) {
-  const { data } = await supabase
-    .from('experiences')
-    .select('likes_count')
-    .eq('id', experienceId)
-    .maybeSingle();
-
-  const next = (typeof data?.likes_count === 'number' ? data.likes_count : currentCount) + 1;
-
-  const { error } = await supabase
-    .from('experiences')
-    .update({ likes_count: next })
-    .eq('id', experienceId);
+  const { data, error } = await supabase.rpc('increment_experience_like', {
+    target_id: experienceId,
+  });
 
   if (error) throw error;
-  return next;
+  if (typeof data === 'number') return data;
+  return currentCount + 1;
+}
+
+export async function decrementExperienceLike(experienceId: string, currentCount: number) {
+  const { data, error } = await supabase.rpc('decrement_experience_like', {
+    target_id: experienceId,
+  });
+
+  if (error) throw error;
+  if (typeof data === 'number') return data;
+  return Math.max(currentCount - 1, 0);
 }

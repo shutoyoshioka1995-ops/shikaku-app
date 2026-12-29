@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 
 const FEEDBACK_TYPES = [
   { id: 'feature', label: '機能の要望' },
@@ -75,7 +76,7 @@ export default function FeedbackWidget() {
       }
 
       if (error) {
-        setErrorMessage('送信に失敗しました: ' + error.message);
+        setErrorMessage(logAndUserMessage('feedback insert', error, USER_ERROR.send));
         return;
       }
 

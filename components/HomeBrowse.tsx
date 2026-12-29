@@ -8,6 +8,7 @@ import {
   type MergedQualification,
 } from '@/lib/qualificationMerge';
 import type { AppliedHomeSearch, HomeDurationFilter, HomePersonaFilter } from '@/lib/homeSearch';
+import PostCta from '@/components/PostCta';
 
 type Props = {
   qualifications: MergedQualification[];
@@ -28,6 +29,7 @@ const PERSONA_OPTIONS: { id: HomePersonaFilter; label: string }[] = [
   { id: 'working', label: '社会人' },
   { id: 'student', label: '学生' },
   { id: 'homemaker', label: '主婦・主夫' },
+  { id: 'other', label: 'その他' },
 ];
 
 export default function HomeBrowse({ qualifications, experiences }: Props) {
@@ -229,12 +231,9 @@ export default function HomeBrowse({ qualifications, experiences }: Props) {
           </button>
         </form>
 
-        <p className="text-sm text-gray-600">
-          体験談を共有する場合は{' '}
-          <Link href="/experiences/new" className="font-bold text-navy hover:underline">
-            ロードマップを投稿する
-          </Link>
-        </p>
+        <div className="flex justify-center sm:justify-start">
+          <PostCta variant="block" label="ロードマップを投稿する" />
+        </div>
       </section>
 
       <div ref={resultsRef} id="search-results" className="scroll-mt-20">

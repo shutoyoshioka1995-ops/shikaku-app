@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { getSafeNextPath } from '@/lib/loginNext';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 import { isDuplicateUserError, isExistingSignupUser } from '@/lib/authMessages';
 import { saveProfile } from '@/lib/profile';
 import { normalizeSnsUrl } from '@/lib/snsUrl';
@@ -69,7 +70,7 @@ export default function LoginPage() {
             setMessage('このメールアドレスは既に登録されています。ログイン画面からログインしてください。');
           } else {
             setIsError(true);
-            setMessage('登録エラー: ' + (error?.message || '登録に失敗しました。'));
+            setMessage(logAndUserMessage('signup', error, USER_ERROR.signup));
           }
         } else {
           if (data.user) {
@@ -97,7 +98,7 @@ export default function LoginPage() {
 
         if (error) {
           setIsError(true);
-          setMessage('ログインエラー: ' + error.message);
+          setMessage(logAndUserMessage('login', error, USER_ERROR.login));
         } else {
           setMessage('ログインしました。');
           router.push(nextPath || '/');

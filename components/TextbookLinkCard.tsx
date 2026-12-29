@@ -1,13 +1,16 @@
+import { isSafeHttpUrl, toSafeHref } from '@/lib/snsUrl';
+
 function extractYouTubeId(url: string): string | null {
   if (!url) return null;
   const regExp =
     /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
   const match = url.match(regExp);
-  return match && match[1] ? match[1] : null;
+  const id = match?.[1];
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 function isHttpUrl(value: string) {
-  return /^https?:\/\//i.test(value.trim());
+  return isSafeHttpUrl(value);
 }
 
 const buttonClass =
@@ -23,7 +26,7 @@ export default function TextbookLinkCard({
   textbookUrl?: string;
 }) {
   const rawName = (textbook || material || '').trim();
-  const affiliateUrl = (textbookUrl || '').trim();
+  const affiliateUrl = isSafeHttpUrl(textbookUrl) ? (textbookUrl || '').trim() : '';
   const youtubeId = extractYouTubeId(rawName);
   const bookTitle = textbook?.trim() || (!youtubeId && !isHttpUrl(rawName) ? rawName : '');
 
@@ -37,7 +40,7 @@ export default function TextbookLinkCard({
           <div className="space-y-2">
             <p className="break-all text-xs text-gray-500">
               <a
-                href={rawName}
+                href={toSafeHref(rawName)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-navy hover:underline"
@@ -60,7 +63,7 @@ export default function TextbookLinkCard({
         ) : isHttpUrl(rawName) ? (
           <p className="break-all text-sm font-medium text-gray-800">
             <a
-              href={rawName}
+              href={toSafeHref(rawName)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-navy hover:underline"

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -22,7 +23,7 @@ export default function ForgotPasswordPage() {
 
       if (error) {
         setIsError(true);
-        setMessage('送信に失敗しました: ' + error.message);
+        setMessage(logAndUserMessage('reset email', error, USER_ERROR.send));
       } else {
         setMessage('再設定用のメールを送信しました。届いたリンクから新しいパスワードを設定してください。');
       }

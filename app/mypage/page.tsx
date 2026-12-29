@@ -5,10 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import UserAvatar from '@/components/UserAvatar';
-import { loadProfile, saveProfile, uploadAvatar } from '@/lib/profile';
+import { isAllowedAvatarFile, loadProfile, saveProfile, uploadAvatar } from '@/lib/profile';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 import { normalizeSnsUrl } from '@/lib/snsUrl';
 import { AGE_GROUP_OPTIONS, INDUSTRY_OPTIONS, JOB_TYPE_OPTIONS } from '@/lib/profileOptions';
 import { mergeQualifications } from '@/lib/qualificationMerge';
+import { deleteOwnExperience } from '@/lib/deleteOwnExperience';
+import PostCta from '@/components/PostCta';
 
 type RoadmapStep = {
   type?: 'study' | 'exam';
@@ -64,6 +67,8 @@ export default function MyPage() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [postDeleteError, setPostDeleteError] = useState('');
 
   // 日付編集用ステート
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -186,7 +191,12 @@ export default function MyPage() {
       prev.map((p) => (p.id === planId ? { ...p, roadmap: currentRoadmap } : p))
     );
 
-    await supabase.from('my_plans').update({ roadmap: currentRoadmap }).eq('id', planId);
+    if (!currentUserId) return;
+    await supabase
+      .from('my_plans')
+      .update({ roadmap: currentRoadmap })
+      .eq('id', planId)
+      .eq('user_id', currentUserId);
   };
 
   // 日程保存処理
@@ -197,10 +207,12 @@ export default function MyPage() {
       )
     );
 
+    if (!currentUserId) return;
     await supabase
       .from('my_plans')
       .update({ start_date: editStartDate, exam_date: editExamDate })
-      .eq('id', planId);
+      .eq('id', planId)
+      .eq('user_id', currentUserId);
 
     setEditingPlanId(null);
   };
@@ -217,8 +229,8 @@ export default function MyPage() {
       return;
     }
 
-    if (!file.type.startsWith('image/')) {
-      setProfileMessage('画像ファイルを選択してください。');
+    if (!isAllowedAvatarFile(file)) {
+      setProfileMessage(USER_ERROR.avatar);
       e.target.value = '';
       return;
     }
@@ -257,7 +269,7 @@ export default function MyPage() {
       });
       setProfileMessage('プロフィールを保存しました。');
     } catch (err: any) {
-      setProfileMessage('保存に失敗しました: ' + (err?.message || '不明なエラー'));
+      setProfileMessage(logAndUserMessage('profile save', err, USER_ERROR.save));
     } finally {
       setProfileSaving(false);
     }
@@ -278,12 +290,13 @@ export default function MyPage() {
       const { data, error } = await query.select('id');
 
       if (error) {
-        alert('削除に失敗しました: ' + error.message);
+        console.error('my_plans delete', error);
+        alert(USER_ERROR.delete);
         return;
       }
 
       if (!data || data.length === 0) {
-        alert('削除できませんでした。権限またはデータが見つかりません。');
+        alert(USER_ERROR.deleteDenied);
         return;
       }
 
@@ -292,6 +305,24 @@ export default function MyPage() {
       alert('削除処理中にエラーが発生しました。');
     } finally {
       setDeletingPlanId(null);
+    }
+  };
+
+  const handleDeleteMyPost = async (expId: string, title: string, event?: React.MouseEvent) => {
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (!currentUserId || deletingPostId) return;
+    if (!window.confirm(`「${title || 'このロードマップ'}」を削除してもよろしいですか？`)) return;
+
+    try {
+      setDeletingPostId(expId);
+      setPostDeleteError('');
+      await deleteOwnExperience(expId, currentUserId);
+      setMyPosts((prev) => prev.filter((item) => item.id !== expId));
+    } catch (err) {
+      setPostDeleteError(logAndUserMessage('delete my post', err, USER_ERROR.delete));
+    } finally {
+      setDeletingPostId(null);
     }
   };
 
@@ -321,12 +352,7 @@ export default function MyPage() {
         <div className="bg-white border rounded-2xl p-6 shadow-sm space-y-2">
           <div className="flex items-center justify-between">
             <h1 className="text-2xl font-extrabold text-navy">マイページ</h1>
-            <Link
-              href="/experiences/new"
-              className="bg-navy text-white font-bold text-xs px-3.5 py-2 rounded-lg hover:bg-navy-hover transition"
-            >
-              ＋ 新規投稿する
-            </Link>
+            <PostCta label="新規投稿する" />
           </div>
           <p className="text-xs text-gray-500">ログイン中: {userEmail}</p>
         </div>
@@ -358,7 +384,7 @@ export default function MyPage() {
                   画像を選択
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
                     onChange={handleAvatarFileChange}
                     disabled={profileSaving}
                     className="sr-only"
@@ -671,26 +697,42 @@ export default function MyPage() {
         {/* 2. 投稿したロードマップ一覧 */}
         {activeTab === 'myPosts' && (
           <div className="space-y-4">
+            {postDeleteError && (
+              <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+                削除に失敗しました: {postDeleteError}
+              </p>
+            )}
             {myPosts.length > 0 ? (
               myPosts.map((exp) => (
-                <Link
+                <div
                   key={exp.id}
-                  href={`/experiences/${exp.id}`}
-                  className="block bg-white border rounded-xl p-5 hover:border-navy hover:shadow-md transition space-y-2 group"
+                  className="bg-white border rounded-xl p-5 hover:border-navy hover:shadow-md transition space-y-2 group"
                 >
-                  <div className="flex justify-between items-center">
-                    <span className="bg-navy-soft text-navy text-xs font-bold px-2.5 py-0.5 rounded-full">
-                      {exp.qualification_name}
-                    </span>
-                    <span className="text-xs text-navy font-bold">参考 {exp.likes_count || 0}</span>
+                  <Link href={`/experiences/${exp.id}`} className="block space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="bg-navy-soft text-navy text-xs font-bold px-2.5 py-0.5 rounded-full">
+                        {exp.qualification_name}
+                      </span>
+                      <span className="text-xs text-navy font-bold">参考 {exp.likes_count || 0}</span>
+                    </div>
+                    <h3 className="font-bold text-base text-gray-900 group-hover:text-navy transition">
+                      {exp.title || '無題のロードマップ'}
+                    </h3>
+                    <div className="text-xs text-gray-400">
+                      投稿日: {exp.created_at ? new Date(exp.created_at).toLocaleDateString() : '不明'}
+                    </div>
+                  </Link>
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={(event) => handleDeleteMyPost(exp.id, exp.title || '', event)}
+                      disabled={deletingPostId === exp.id}
+                      className="text-xs font-bold text-red-500 hover:underline disabled:opacity-50"
+                    >
+                      {deletingPostId === exp.id ? '削除中...' : '削除'}
+                    </button>
                   </div>
-                  <h3 className="font-bold text-base text-gray-900 group-hover:text-navy transition">
-                    {exp.title || '無題のロードマップ'}
-                  </h3>
-                  <div className="text-xs text-gray-400">
-                    投稿日: {exp.created_at ? new Date(exp.created_at).toLocaleDateString() : '不明'}
-                  </div>
-                </Link>
+                </div>
               ))
             ) : (
               <div className="bg-white border rounded-xl p-8 text-center text-sm text-gray-500 space-y-3">

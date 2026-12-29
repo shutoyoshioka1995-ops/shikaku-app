@@ -88,6 +88,11 @@ function ExperienceCard({
           <p>
             {exp.daily_study_hours || '未設定'} / {exp.duration_days || '未設定'}
           </p>
+          {(exp.learning_style || exp.study_method) && (
+            <p className="truncate">
+              {[exp.learning_style, exp.study_method].filter(Boolean).join(' / ')}
+            </p>
+          )}
         </div>
       </Link>
     );
@@ -164,7 +169,7 @@ export default function HomeExperiences({
         setLikeCounts((prev) => ({ ...prev, [exp.id]: result.next }));
       }
     } catch (err) {
-      // keep previous count
+      console.error('like', err);
     } finally {
       setLikingId(null);
     }

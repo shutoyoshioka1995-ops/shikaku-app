@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { loadProfile } from '@/lib/profile';
-import { normalizeSnsUrl } from '@/lib/snsUrl';
+import { isSafeHttpUrl, normalizeSnsUrl } from '@/lib/snsUrl';
+import { loginUrl } from '@/lib/loginNext';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 import {
   AGE_GROUP_OPTIONS,
   DEFAULT_AGE_GROUP,
@@ -22,7 +24,11 @@ import {
   type MergedQualification,
 } from '@/lib/qualificationMerge';
 import { EXPERIENCE_TEMPLATES } from '@/lib/experienceTemplates';
-import { METHOD_FILTERS, PERSONA_FILTERS } from '@/lib/experienceFilters';
+import {
+  METHOD_FILTERS,
+  PERSONA_FILTERS,
+  serializeStudyMethods,
+} from '@/lib/experienceFilters';
 
 type RoadmapStep = {
   type?: 'study' | 'exam';
@@ -40,15 +46,17 @@ type Qualification = MergedQualification;
 function normalizeTextbookUrl(url?: string) {
   const trimmed = (url || '').trim();
   if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return '';
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  return isSafeHttpUrl(withProtocol) ? withProtocol : '';
 }
 
 function extractYouTubeId(url: string): string | null {
   if (!url) return null;
   const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
   const match = url.match(regExp);
-  return match && match[1] ? match[1] : null;
+  const id = match?.[1];
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 const DAILY_STUDY_HOURS_OPTIONS = [
@@ -91,9 +99,10 @@ function NewExperienceForm() {
     { type: 'study', period: '0〜14日目（初期）', material: '', textbook_url: '', point: '' },
   ]);
   const [persona, setPersona] = useState('');
-  const [studyMethod, setStudyMethod] = useState('');
+  const [studyMethods, setStudyMethods] = useState<string[]>([]);
   const [formStep, setFormStep] = useState(1);
   const [formError, setFormError] = useState('');
+  const [templateNotice, setTemplateNotice] = useState('');
 
   const [loading, setLoading] = useState(false);
 
@@ -168,6 +177,15 @@ function NewExperienceForm() {
       return;
     }
 
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      setFormError(USER_ERROR.loginRequired);
+      router.push(loginUrl('/experiences/new'));
+      return;
+    }
+
     setIsAddingNew(true);
     try {
       const { data, error } = await supabase
@@ -177,7 +195,7 @@ function NewExperienceForm() {
         .single();
 
       if (error) {
-        alert('資格の登録に失敗しました: ' + error.message);
+        setFormError(logAndUserMessage('qualification insert', error, USER_ERROR.qualification));
       } else if (data) {
         const merged = mergeQualifications([...qualifications, data]);
         const selected = findMergedQualification(merged, data.id) || {
@@ -197,10 +215,31 @@ function NewExperienceForm() {
     }
   };
 
+  const hasExistingDraft = () => {
+    const defaultPeriod = '0〜14日目（初期）';
+    const filledSteps = roadmapSteps.some(
+      (step) =>
+        (step.period && step.period !== defaultPeriod) ||
+        step.material?.trim() ||
+        step.point?.trim() ||
+        step.textbook_url?.trim() ||
+        step.score?.trim()
+    );
+    return Boolean(title.trim() || filledSteps || persona || studyMethods.length > 0);
+  };
+
+  const toggleStudyMethod = (label: string) => {
+    setStudyMethods((current) =>
+      current.includes(label) ? current.filter((item) => item !== label) : [...current, label]
+    );
+  };
+
   const applyTemplate = (templateId: string) => {
     const template = EXPERIENCE_TEMPLATES.find((item) => item.id === templateId);
     if (!template) return;
-    if (!window.confirm('現在の入力内容が上書きされますがよろしいですか？')) return;
+    if (hasExistingDraft() && !window.confirm('現在の入力内容が上書きされますがよろしいですか？')) {
+      return;
+    }
 
     setTitle(template.title);
     setDailyStudyHours(template.dailyStudyHours);
@@ -209,15 +248,28 @@ function NewExperienceForm() {
     if (template.currentStatus) setCurrentStatus(template.currentStatus);
     setRoadmapSteps(
       template.roadmapSteps.map((step) => ({
-        ...step,
+        type: step.type || 'study',
+        period: step.period || '',
+        material: step.material || '',
         textbook_url: step.textbook_url || '',
+        point: step.point || '',
+        result: step.result || '',
+        score: step.score || '',
       }))
     );
-    if (template.id === 'intensive') setStudyMethod('独学');
+    if (template.id === 'intensive') {
+      setStudyMethods(['独学']);
+    }
     if (template.id === 'working') {
       setPersona('社会人');
-      setStudyMethod('独学');
+      setStudyMethods(['独学']);
     }
+    if (template.id === 'revenge') {
+      setStudyMethods(['独学']);
+    }
+    setFormError('');
+    setTemplateNotice(`「${template.label}」のテンプレートを反映しました。タイトルとロードマップを確認できます。`);
+    setFormStep(3);
   };
 
   const addStudyStep = () => {
@@ -250,27 +302,31 @@ function NewExperienceForm() {
       setFormStep(1);
       return;
     }
-    if (!persona || !studyMethod) {
+    if (!persona || studyMethods.length === 0) {
       setFormError('学習者の属性と学習方法を選択してください。');
       setFormStep(2);
       return;
     }
 
-    setLoading(true);
-
-    // ログインユーザー情報の取得
     const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      setFormError(USER_ERROR.loginRequired);
+      router.push(loginUrl('/experiences/new'));
+      return;
+    }
+
+    setLoading(true);
 
     const payload = {
       qualification_id: selectedQual.id,
-      user_id: user?.id || null, // ログイン中ならuser_idを保存
+      user_id: user.id,
       user_name: userName || '匿名',
       age_group: ageGroup,
       industry: industry,
       job_type: jobType,
       occupation: [persona, industry, jobType].filter(Boolean).join(' / '),
       current_status: currentStatus,
-      study_method: studyMethod,
+      study_method: serializeStudyMethods(studyMethods),
       learning_style: persona,
       exam_attempts: examAttempts,
       passed_date: passedDate,
@@ -307,11 +363,10 @@ function NewExperienceForm() {
     setLoading(false);
 
     if (error) {
-      alert('保存に失敗しました: ' + error.message);
+      setFormError(logAndUserMessage('experience insert', error, USER_ERROR.save));
     } else if (insertedId) {
       router.push(`/experiences/${insertedId}?posted=1`);
     } else {
-      alert('合格体験談を投稿しました！');
       router.push(`/qualifications/${selectedQual.id}`);
     }
   };
@@ -336,6 +391,9 @@ function NewExperienceForm() {
       <p className="text-xs font-bold text-gray-500">
         {formStep}/3　{formStep === 1 ? '資格とテンプレート' : formStep === 2 ? 'プロフィール' : 'ロードマップ'}
       </p>
+      {templateNotice && (
+        <p className="rounded-xl border border-navy/20 bg-navy-soft p-3 text-xs font-bold text-navy">{templateNotice}</p>
+      )}
       {formError && (
         <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{formError}</p>
       )}
@@ -551,21 +609,28 @@ function NewExperienceForm() {
 
             <div>
               <label className="block text-sm font-medium mb-1">
-                学習方法 <span className="text-red-500">*</span>
+                学習方法（複数選択可） <span className="text-red-500">*</span>
               </label>
-              <select
-                required
-                value={studyMethod}
-                onChange={(e) => setStudyMethod(e.target.value)}
-                className="w-full border p-2 rounded-md text-sm bg-white"
-              >
-                <option value="">選択してください</option>
-                {METHOD_FILTERS.map((item) => (
-                  <option key={item.id} value={item.label}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap gap-2">
+                {METHOD_FILTERS.map((item) => {
+                  const selected = studyMethods.includes(item.label);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleStudyMethod(item.label)}
+                      aria-pressed={selected}
+                      className={`min-h-10 rounded-full border px-3 text-xs font-extrabold transition ${
+                        selected
+                          ? 'border-navy bg-navy text-white'
+                          : 'border-gray-300 bg-white text-gray-700 hover:border-navy'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
@@ -893,7 +958,7 @@ function NewExperienceForm() {
                   setFormError('対象の資格を選択してください。');
                   return;
                 }
-                if (formStep === 2 && (!persona || !studyMethod)) {
+                if (formStep === 2 && (!persona || studyMethods.length === 0)) {
                   setFormError('学習者の属性と学習方法を選択してください。');
                   return;
                 }

@@ -2,7 +2,7 @@ import { qualificationKey } from '@/lib/qualificationMerge';
 import { parseDurationMonths } from '@/lib/qualificationStats';
 
 export type HomeDurationFilter = '' | 'lte1' | 'lte3' | 'lte6' | 'lte12' | 'gt12';
-export type HomePersonaFilter = '' | 'working' | 'student' | 'homemaker';
+export type HomePersonaFilter = '' | 'working' | 'student' | 'homemaker' | 'other';
 
 export type AppliedHomeSearch = {
   query: string;

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { USER_ERROR, logAndUserMessage } from '@/lib/userFacingError';
 
 export default function ContactPage() {
   const [content, setContent] = useState('');
@@ -30,7 +31,7 @@ export default function ContactPage() {
       const { error } = await supabase.from('feedbacks').insert([payload]);
       if (error) {
         setIsError(true);
-        setMessage('送信に失敗しました: ' + error.message);
+        setMessage(logAndUserMessage('contact insert', error, USER_ERROR.send));
         return;
       }
       setContent('');
@@ -51,7 +52,11 @@ export default function ContactPage() {
         </Link>
         <h1 className="text-2xl font-extrabold text-gray-900">お問い合わせ</h1>
         <p className="text-sm text-gray-600">
-          不具合・ご要望・個人情報に関するご連絡を受け付けます。画面右下の「ご意見」からも送れます。
+          不具合・ご要望・個人情報に関するご連絡を受け付けます。メール（
+          <a href="mailto:milestory.support@gmail.com" className="font-bold text-navy hover:underline">
+            milestory.support@gmail.com
+          </a>
+          ）または本フォーム、画面右下の「ご意見」からお送りください。
         </p>
         <form onSubmit={handleSubmit} className="space-y-3">
           <textarea

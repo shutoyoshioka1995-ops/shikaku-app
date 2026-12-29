@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { loginUrl } from '@/lib/loginNext';
+import PostCta from '@/components/PostCta';
 
 export default function Header() {
   const router = useRouter();
@@ -40,10 +41,11 @@ export default function Header() {
           href="/"
           className="min-w-0 truncate text-sm font-extrabold tracking-wide text-white hover:opacity-90 sm:text-lg"
         >
-          合格ロードマップ
+          Milestory
         </Link>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <PostCta variant="onNavy" />
           {user ? (
             <>
               <Link
@@ -63,7 +65,7 @@ export default function Header() {
           ) : (
             <Link
               href={loginHref}
-              className="inline-flex min-h-10 items-center rounded-lg bg-white px-3 text-xs font-bold text-navy hover:bg-navy-soft sm:text-sm"
+              className="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-bold text-white/90 hover:bg-white/10 sm:px-3 sm:text-sm"
             >
               ログイン
             </Link>
